@@ -1,4 +1,4 @@
-# M10 GNSS / ESP32-C6 RaceChrono DIYサンプル
+# GPS_Racechrono_sample
 
 u-blox M10搭載GNSS受信機とESP32-C6をUARTで接続し、位置情報をRaceChronoへ送るサンプルです。USBシリアルにもNMEAデータを出力します。
 
@@ -11,7 +11,7 @@ u-blox M10搭載GNSS受信機とESP32-C6をUARTで接続し、位置情報をRac
 - XIAO ESP32-C6
 - UARTで通信できるu-blox M10搭載GNSS受信機（使用例：UBX-M10050-KB）とアンテナ
 - USBデータ通信に対応したUSBケーブル、配線材、PC
-- BLEに対応したスマートフォンとRaceChrono
+- BLEまたはWi-Fiに対応したスマートフォンとRaceChrono
 
 ### 配線例
 
@@ -38,7 +38,7 @@ TXとRXは交差して接続します。ボードのLEDはGPIO15、BOOTボタン
    ```
 
 3. 「ボードマネージャ」でEspressif Systemsの`esp32`を検索し、**3.1.3**をインストールします。
-4. 「ライブラリマネージャ」で`NimBLE-Arduino`を検索し、**2.6.0**をインストールします。`Preferences`はESP32ボードパッケージに含まれます。
+4. BLEを使う場合は「ライブラリマネージャ」で`NimBLE-Arduino`を検索し、**2.6.0**をインストールします。`Preferences`はESP32ボードパッケージに含まれます。
 
 上記のバージョンをビルド時の基準としています。他のバージョンでは動作未確認です。
 
@@ -57,20 +57,34 @@ TXとRXは交差して接続します。ボードのLEDはGPIO15、BOOTボタン
 | `config.h` | GPIOや初期モードなどの設定 |
 | `src` | 補助ソースとヘッダー |
 | `build_opt.h` | ビルド用の定義 |
-| `partitions.csv` | フラッシュのパーティション構成 |
+| `partitions.csv` | BLE・Wi-Fi共通のパーティション表 |
 | `LICENSE` | このサンプルの自作部分のMITライセンス |
 
-Arduino IDEは`src`内のソースもコンパイルします。タブに表示されていなくてもフォルダごと保持してください。`partitions.csv`はスケッチ用に使われます。
+Arduino IDEは`src`内のソースもコンパイルします。タブに表示されていなくてもフォルダごと保持してください。
 
-## RaceChrono DIYを有効にする
+BLEとWi-Fiは同じ`partitions.csv`を使います。「Partition Scheme」は標準のままで切り替えられます。以前の併用版で「No OTA」を選んだ場合は標準に戻してください。SPIFFSの位置が変わるため、独自に使用している場合は書き込み前にバックアップしてください。
 
-RaceChrono DIYのBLE GPS機能は初期状態では無効です。有効にするには、スケッチと同じフォルダの`build_opt.h`を開き、既存の設定を残したまま次の行を追加します。
+## RaceChronoの接続方式を選ぶ
 
-```text
--DENABLE_RACECHRONO_DIY=1
-```
+`config.h`の次の2つの定義を表のとおりに設定し、再ビルドして書き込んでください。初期状態ではどちらも無効です。
 
-保存後、Arduino IDEで再コンパイルしてボードに書き込んでください。機能を無効に戻すには、この行を削除するか、値を`0`にします。
+| 接続方式 | `ENABLE_RACECHRONO_DIY` | `ENABLE_RACECHRONO_NMEA0183` |
+| --- | --- | --- |
+| 無線なし | 0 | 0 |
+| BLE | 1 | 0 |
+| Wi-Fi（AP・NMEA TCP・Web設定） | 0 | 1 |
+
+両方を`1`にするとコンパイルエラーになります。`build_opt.h`に同名の`-D`指定がある場合はそちらが優先されるので、`config.h`で切り替える場合は該当する`-D`行を削除してください。`build_opt.h`だけを変更すると古いビルド結果が残る場合があります。Arduino CLIでは`arduino-cli compile --clean`で再ビルドできます。
+
+### Wi-Fiで接続する
+
+1. スマートフォンをSSID `GPS-WIFI` に接続します。初期パスワードは開発用の `12345678` です。インターネット接続がなくても接続を維持してください。
+2. 信頼できる端末のブラウザーで `http://192.168.4.1/` を開き、パスワードを変更してください。印字可能な半角ASCII文字（空白を含む）8〜63文字が使えます。設定通信はHTTPです。保存後は自動で再起動するため、新しいパスワードで接続し直します。
+3. RaceChronoの「設定」→「その他のデバイスを追加」→「RaceChrono DIY」で「TCP/IP」を選択し、`192.168.4.1`、ポート`2000`を指定します。APIはNMEA 0183を有効、RC2/RC3を無効にします。GPSの受信確認時は他のGPS入力を無効にしてください。
+
+最後に接続したTCPクライアント1台に、M10から受け取ったチェックサム検証済みのRMCとGGAを未測位時も含めて順に送信します。GNトーカーIDを認識しない場合は`config.h`の`kNmeaForceGp`を`true`に変更して再ビルドすると、Wi-Fi出力のみGPに変換し、チェックサムを再計算します。
+
+Wi-Fi有効時はBOOTボタンを短押しして離すと測位モードが切り替わります。パスワードを忘れた場合は、起動後にBOOTを10秒以上押し、LEDが高速点滅したら離してください。Wi-Fiパスワードだけを初期化して再起動します。
 
 ## ボードに合わせた設定
 
@@ -99,7 +113,7 @@ constexpr int kLedPin = 15;        // 状態表示LED
 
 1. 配線を確認して電源を入れ、アンテナを空が見える場所に置きます。屋内では測位しにくいことがあります。
 2. 起動時にLEDが保存済みモード番号の回数だけ点滅します。その後、未測位時は短い2回点滅、測位後は短い1回点滅を繰り返します。
-3. RaceChrono DIYを有効にして書き込んだ場合、スマートフォンのRaceChrono外部GPSデバイス設定で`RC_GPS_`に続く英数字の名前のデバイスを探して接続します。位置情報が受信されることを確認します。
+3. Wi-Fiの場合は「Wi-Fiで接続する」の手順に従ってください。BLEの場合は、スマートフォンのRaceChrono外部GPSデバイス設定で`RC_GPS_`に続く英数字の名前のデバイスを探して接続します。位置情報が受信されることを確認します。
 4. BOOTボタンを押すたび、モードは1→2→3→1の順に切り替わります。起動時に押したままの場合は、いったん離してから押してください。
 
 iPhoneおよびAndroid版のRaceChronoで、本機からのGPSデータ受信を確認しています。
@@ -146,5 +160,15 @@ Arduino IDEのシリアルモニタでボードのポートを開き、通信速
 | --- | --- |
 | Arduino-ESP32 | ArduinoコアにはLGPL 2.1以降の部分が含まれます。その他の構成要素にも各ライセンスが適用されます。[ソースとライセンス情報](https://github.com/espressif/arduino-esp32/tree/3.1.3) |
 | NimBLE-Arduino 2.6.0 | Apache License 2.0。[ソース・LICENSE・NOTICE](https://github.com/h2zero/NimBLE-Arduino/tree/2.6.0) |
+
+Wi-Fi機能で使用するArduino-ESP32 3.1.3付属ライブラリの主なライセンス表記を以下に示します。各リンクからソースファイルごとの表記を確認できます。
+
+| ライブラリ | 用途 | 主なライセンス |
+| --- | --- | --- |
+| [WiFi](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/WiFi/src) | アクセスポイントの起動 | LGPL 2.1以降 |
+| [Network](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/Network/src) | NMEAのTCP配信 | TCPクライアント・サーバーはLGPL 2.1以降、ネットワーク管理部分はApache License 2.0 |
+| [WebServer](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/WebServer/src) | Wi-Fi設定画面の提供 | LGPL 2.1以降 |
+| [FS](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/FS/src) | WebServerの依存ライブラリ | LGPL 2.1以降 |
+| [Preferences](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/Preferences/src) | Wi-Fiパスワードと測位設定の保存 | Apache License 2.0 |
 
 バイナリを再配布する場合は、依存コンポーネントのライセンスも確認してください。

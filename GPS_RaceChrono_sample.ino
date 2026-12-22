@@ -5,6 +5,9 @@
 #include <esp_task_wdt.h>
 
 #include "config.h"
+#if ENABLE_RACECHRONO_NMEA0183
+#include "src/racechrono_nmea.h"
+#endif
 #if ENABLE_RACECHRONO_DIY
 #include "src/racechrono_diy.h"
 #include "src/racechrono_gps.h"
@@ -76,6 +79,11 @@ int gModeButtonRawState = HIGH;
 int gModeButtonStableState = HIGH;
 uint32_t gModeButtonRawChangedMs = 0;
 bool gModeButtonArmed = false;
+#if ENABLE_RACECHRONO_NMEA0183
+bool gButtonHeld = false;
+uint32_t gButtonPressedMs = 0;
+bool gWifiReady = false;
+#endif
 
 void setStatusLed(bool on) {
   digitalWrite(config::kLedPin, on ? LOW : HIGH);
@@ -122,6 +130,12 @@ void handleSentence(NmeaParser::SentenceType type, uint32_t nowMs) {
   if (type == NmeaParser::SentenceType::None) return;
   gGpsUart.noteValidSentence(nowMs);
   gUsbLog.nmea(gNmeaParser.lastSentence());
+#if ENABLE_RACECHRONO_NMEA0183
+  if (type == NmeaParser::SentenceType::Rmc ||
+      type == NmeaParser::SentenceType::Gga) {
+    racechronoNmea::publish(gNmeaParser.lastSentence());
+  }
+#endif
   if (config::kGpsDiagnosticNmea && gUsbLog.connected()) {
     static uint32_t lastRmcLogMs = 0, lastGgaLogMs = 0;
     const char* sentence = gNmeaParser.lastSentence();
@@ -318,9 +332,24 @@ void updateModeButton(uint32_t nowMs) {
   gModeButtonStableState = reading;
   if (reading == HIGH) {
     gModeButtonArmed = true;
+#if ENABLE_RACECHRONO_NMEA0183
+    if (gButtonHeld) {
+      gButtonHeld = false;
+      if (elapsed(nowMs, gButtonPressedMs, 10000)) {
+        if (!racechronoNmea::resetPassword()) gUsbLog.printf("[WiFi] reset failed\r\n");
+      } else {
+        selectMode(static_cast<uint8_t>((gSavedMode + 1U) % 3U));
+      }
+    }
+#endif
   } else if (gModeButtonArmed) {
     gModeButtonArmed = false;
+#if ENABLE_RACECHRONO_NMEA0183
+    gButtonHeld = true;
+    gButtonPressedMs = nowMs;
+#else
     selectMode(static_cast<uint8_t>((gSavedMode + 1U) % 3U));
+#endif
   }
 }
 
@@ -489,6 +518,9 @@ void logUsbConnected(uint32_t nowMs) {
                  resetReasonName(gBootResetReason),
                  static_cast<int>(gBootResetReason));
   logPowerState();
+#if ENABLE_RACECHRONO_NMEA0183
+  gUsbLog.printf("[WiFi] NMEA TCP 192.168.4.1:2000 ready=%s\r\n", gWifiReady ? "yes" : "no");
+#endif
   logUartState(true);
 #if ENABLE_RACECHRONO_DIY
   logBleState(true);
@@ -526,6 +558,9 @@ void setup() {
   setStatusLed(false);
 #if ENABLE_RACECHRONO_DIY
   gBle.begin();
+#endif
+#if ENABLE_RACECHRONO_NMEA0183
+  gWifiReady = racechronoNmea::begin();
 #endif
   const uint32_t nowMs = millis();
   gGpsUart.begin(nowMs);
@@ -579,6 +614,9 @@ void loop() {
     }
   }
   updateModeButton(millis());
+#if ENABLE_RACECHRONO_NMEA0183
+  if (gWifiReady) racechronoNmea::service();
+#endif
   const bool debug = gUsbLog.debug();
   if (debug && (!gWasDebug || usbJustConnected)) logUsbConnected(nowMs);
   gWasDebug = debug;
@@ -624,6 +662,11 @@ void loop() {
   logStreamRate(gGgaRateMonitor, "GGA", nowMs);
   // Commands can start a notification after the loop timestamp (NVS writes).
   // An older timestamp would underflow its elapsed time and skip the pattern.
+#if ENABLE_RACECHRONO_NMEA0183
+  if (gButtonHeld && elapsed(millis(), gButtonPressedMs, 10000)) {
+    setStatusLed((millis() / 100) % 2 == 0);
+  } else
+#endif
   updateStatusLed(millis(), gGpsData.valid);
   logGpsStatus(nowMs, false);
   // yield() keeps this priority-1 task runnable and does not guarantee that

@@ -11,7 +11,24 @@
 #error "ENABLE_RACECHRONO_DIY must be 0 or 1"
 #endif
 
+// Enable SoftAP, NMEA TCP and HTTP settings together.
+#ifndef ENABLE_RACECHRONO_NMEA0183
+#define ENABLE_RACECHRONO_NMEA0183 0
+#endif
+
+#if ENABLE_RACECHRONO_NMEA0183 != 0 && ENABLE_RACECHRONO_NMEA0183 != 1
+#error "ENABLE_RACECHRONO_NMEA0183 must be 0 or 1"
+#endif
+
+#if ENABLE_RACECHRONO_DIY && ENABLE_RACECHRONO_NMEA0183
+#error "Select only one RaceChrono output: ENABLE_RACECHRONO_DIY (BLE) or ENABLE_RACECHRONO_NMEA0183 (Wi-Fi)"
+#endif
+
 namespace config {
+
+#if ENABLE_RACECHRONO_NMEA0183
+constexpr bool kNmeaForceGp = false;
+#endif
 
 // Used when no mode is saved; subsequent startups use the last saved mode.
 constexpr uint8_t kDefaultMode = 0;  // GPS + QZSS, 25 Hz.
