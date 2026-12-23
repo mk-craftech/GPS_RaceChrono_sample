@@ -131,9 +131,12 @@ void handleSentence(NmeaParser::SentenceType type, uint32_t nowMs) {
   gGpsUart.noteValidSentence(nowMs);
   gUsbLog.nmea(gNmeaParser.lastSentence());
 #if ENABLE_RACECHRONO_NMEA0183
-  if (type == NmeaParser::SentenceType::Rmc ||
-      type == NmeaParser::SentenceType::Gga) {
-    racechronoNmea::publish(gNmeaParser.lastSentence());
+  if (type == NmeaParser::SentenceType::Rmc) {
+    racechronoNmea::publish(gNmeaParser.lastSentence(), type,
+                           gGpsData.hasRmcEpoch, gGpsData.rmcEpochMs);
+  } else if (type == NmeaParser::SentenceType::Gga) {
+    racechronoNmea::publish(gNmeaParser.lastSentence(), type,
+                           gGpsData.hasGgaEpoch, gGpsData.ggaEpochMs);
   }
 #endif
   if (config::kGpsDiagnosticNmea && gUsbLog.connected()) {
@@ -492,6 +495,32 @@ void logGpsStatus(uint32_t nowMs, bool force) {
       static_cast<unsigned long>(gGpsUart.correctionAgeMs(nowMs)));
   gUsbLog.printf("[USB] nmea_dropped=%lu\r\n",
                  static_cast<unsigned long>(gUsbLog.droppedNmea()));
+#if ENABLE_RACECHRONO_NMEA0183
+  if (gWifiReady && gUsbLog.debug()) {
+    const auto wifi = racechronoNmea::status();
+    gUsbLog.printf(
+        "[WiFi] uptime_ms=%lu stations=%lu clients=%lu sent=%lu input_dropped=%lu "
+        "client_dropped=%lu disconnects=%lu last_errno=%d\r\n",
+        static_cast<unsigned long>(nowMs),
+        static_cast<unsigned long>(wifi.stations),
+        static_cast<unsigned long>(wifi.clients),
+        static_cast<unsigned long>(wifi.sent),
+        static_cast<unsigned long>(wifi.inputDropped),
+        static_cast<unsigned long>(wifi.clientDropped),
+        static_cast<unsigned long>(wifi.disconnected), wifi.lastSocketError);
+    for (const auto& peer : wifi.peers) {
+      if (!peer.address) continue;
+      const String ip = IPAddress(peer.address).toString();
+      gUsbLog.printf(
+          "[WiFi TCP] uptime_ms=%lu ip=%s sent=%lu writes=%lu stall_ms=%lu "
+          "max_stall_ms=%lu send_errno=%d rssi_dbm=%d\r\n",
+          static_cast<unsigned long>(nowMs), ip.c_str(),
+          static_cast<unsigned long>(peer.sentLines), static_cast<unsigned long>(peer.writes),
+          static_cast<unsigned long>(peer.stalledMs), static_cast<unsigned long>(peer.maxStalledMs),
+          peer.lastSendError, peer.rssi);
+    }
+  }
+#endif
   gUsbLog.printf("[PVT] fix=%s utc=%02d:%02d:%02d.%03d lat=%.8f lon=%.8f alt=%.2f speed_kmh=%.2f"
 #if ENABLE_RACECHRONO_DIY
                  " ble=%lu"
