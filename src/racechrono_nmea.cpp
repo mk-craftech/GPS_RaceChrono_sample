@@ -16,10 +16,12 @@ namespace racechronoNmea {
 namespace {
 constexpr char kSsid[] = "GPS-WIFI";
 constexpr char kDefaultPassword[] = "12345678";
-constexpr uint32_t kMaxAgeMs = 250;
+constexpr uint32_t kMaxAgeMs = 10000;
 // At 115200 bps a maximum-length NMEA line takes about 12 ms on the UART.
 constexpr uint32_t kPairWaitMs = 15;
-constexpr size_t kPendingLines = 16;
+constexpr size_t kInputQueueLines = 16;
+constexpr uint32_t kHistoryLines = 512;  // 25 Hz x two sentences x 10 s, plus headroom.
+constexpr unsigned kWritesPerPass = 4;
 WiFiServer server(2000, kMaxClients);
 WebServer web(80);
 String password;
@@ -29,12 +31,16 @@ uint32_t savedMs = 0;
 struct Line {
   uint32_t receivedMs;
   uint32_t epochMs;
-  size_t length;
+  uint8_t length;
   NmeaParser::SentenceType type;
   bool hasEpoch;
   char bytes[130];  // NmeaParser maximum + CRLF and terminator
 };
 QueueHandle_t lines = nullptr;
+// Only the TCP task accesses the history. A power-of-two size keeps the
+// index consistent when the unsigned sequence number wraps.
+Line history[kHistoryLines];
+uint32_t historyEnd = 0;
 std::atomic<uint32_t> clients{0};
 std::atomic<uint32_t> sent{0};
 std::atomic<uint32_t> inputDropped{0};
@@ -50,9 +56,8 @@ struct Peer {
   std::atomic<uint32_t> stalledMs{0};
   std::atomic<uint32_t> maxStalledMs{0};
   std::atomic<int> lastSendError{0};
-  Line pending[kPendingLines];
-  size_t head = 0;
-  size_t count = 0;
+  uint32_t nextLine = 0;
+  Line partial;
   size_t offset = 0;
   bool stalled = false;
   uint32_t stalledSinceMs = 0;
@@ -69,30 +74,39 @@ struct Peer {
     stalled = blocked;
   }
 
+  uint32_t pendingCount() const {
+    return historyEnd - nextLine + (offset != 0);
+  }
+
+  const Line& front() const {
+    return offset ? partial : history[nextLine % kHistoryLines];
+  }
+
   void finishLine() {
-    head = (head + 1) % kPendingLines;
-    --count;
-    offset = 0;
+    if (offset) offset = 0;
+    else ++nextLine;
+  }
+
+  void keepPartial(size_t bytes) {
+    if (!offset) {
+      // Retain the unfinished sentence even if history wraps while blocked.
+      partial = front();
+      ++nextLine;
+    }
+    offset += bytes;
   }
 
   void close(int error) {
     client.stop();
     address.store(0, std::memory_order_relaxed);
-    clientDropped.fetch_add(count, std::memory_order_relaxed);
-    head = count = offset = 0;
+    clientDropped.fetch_add(pendingCount(), std::memory_order_relaxed);
+    nextLine = historyEnd;
+    offset = 0;
     clients.fetch_sub(1, std::memory_order_relaxed);
     disconnected.fetch_add(1, std::memory_order_relaxed);
     lastSocketError.store(error, std::memory_order_relaxed);
   }
 
-  void enqueue(const Line& line) {
-    if (count == kPendingLines) {
-      clientDropped.fetch_add(1, std::memory_order_relaxed);
-      return;
-    }
-    pending[(head + count) % kPendingLines] = line;
-    ++count;
-  }
 };
 
 bool retryable(int error) {
@@ -101,8 +115,15 @@ bool retryable(int error) {
 }
 
 void flushPeer(Peer& peer) {
-  while (peer.count) {
-    const Line& line = peer.pending[peer.head];
+  const uint32_t pendingHistory = historyEnd - peer.nextLine;
+  if (pendingHistory > kHistoryLines) {
+    clientDropped.fetch_add(pendingHistory - kHistoryLines, std::memory_order_relaxed);
+    peer.nextLine = historyEnd - kHistoryLines;
+  }
+
+  unsigned writesLeft = kWritesPerPass;
+  while (peer.pendingCount() && writesLeft) {
+    const Line& line = peer.front();
     const uint32_t age = millis() - line.receivedMs;
     // Expire only whole, unsent lines. Finish a partial sentence before
     // starting another one, even when the TCP send buffer fills temporarily.
@@ -111,15 +132,16 @@ void flushPeer(Peer& peer) {
       clientDropped.fetch_add(1, std::memory_order_relaxed);
       continue;
     }
-    if (peer.count == 1 && peer.offset == 0 && line.hasEpoch && age < kPairWaitMs)
+    if (peer.pendingCount() == 1 && peer.offset == 0 && line.hasEpoch && age < kPairWaitMs)
       return;
 
     const char* data = line.bytes + peer.offset;
     const size_t firstLength = line.length - peer.offset;
     size_t length = firstLength;
     char pair[2 * sizeof(line.bytes)];
-    if (peer.count > 1 && line.hasEpoch) {
-      const Line& next = peer.pending[(peer.head + 1) % kPendingLines];
+    if (peer.pendingCount() > 1 && line.hasEpoch) {
+      const uint32_t nextIndex = peer.nextLine + (peer.offset == 0);
+      const Line& next = history[nextIndex % kHistoryLines];
       if (next.hasEpoch && next.epochMs == line.epochMs && next.type != line.type &&
           millis() - next.receivedMs < kMaxAgeMs) {
         memcpy(pair, data, firstLength);
@@ -129,6 +151,7 @@ void flushPeer(Peer& peer) {
       }
     }
 
+    --writesLeft;
     peer.writes.fetch_add(1, std::memory_order_relaxed);
     const int n = send(peer.client.fd(), data, length, MSG_DONTWAIT);
     if (n <= 0) {
@@ -140,17 +163,17 @@ void flushPeer(Peer& peer) {
     peer.updateStall(millis(), false);
     size_t remaining = static_cast<size_t>(n);
     uint32_t completed = 0;
-    while (peer.count && remaining >= peer.pending[peer.head].length - peer.offset) {
-      remaining -= peer.pending[peer.head].length - peer.offset;
+    while (peer.pendingCount() && remaining >= peer.front().length - peer.offset) {
+      remaining -= peer.front().length - peer.offset;
       peer.finishLine();
       ++completed;
     }
-    peer.offset += remaining;
+    if (remaining) peer.keepPartial(remaining);
     peer.sentLines.fetch_add(completed, std::memory_order_relaxed);
     sent.fetch_add(completed, std::memory_order_relaxed);
     if (static_cast<size_t>(n) < length) return;
   }
-  peer.updateStall(millis(), false);
+  if (!peer.pendingCount()) peer.updateStall(millis(), false);
 }
 
 Peer peers[kMaxClients];
@@ -172,6 +195,7 @@ void acceptPeer(WiFiClient& incoming) {
     return;
   }
   slot->client = incoming;
+  slot->nextLine = historyEnd;
   slot->sentLines.store(0, std::memory_order_relaxed);
   slot->writes.store(0, std::memory_order_relaxed);
   slot->stalled = false;
@@ -198,9 +222,12 @@ void streamTask(void*) {
     }
     WiFiClient incoming = server.accept();
     if (incoming.fd() >= 0) acceptPeer(incoming);
+    if (haveLine) {
+      history[historyEnd % kHistoryLines] = line;
+      ++historyEnd;
+    }
     for (Peer& peer : peers) {
       if (peer.client.fd() < 0) continue;
-      if (haveLine) peer.enqueue(line);
       flushPeer(peer);
     }
   }
@@ -286,7 +313,7 @@ bool begin() {
   server.begin();
   server.setNoDelay(true);
   if (!server) return false;
-  lines = xQueueCreate(kPendingLines, sizeof(Line));
+  lines = xQueueCreate(kInputQueueLines, sizeof(Line));
   if (!lines || xTaskCreate(streamTask, "nmeaTCP", 4096, nullptr, 1, nullptr) != pdPASS)
     return false;
   web.on("/", HTTP_GET, settings);
@@ -303,8 +330,9 @@ void publish(const char* sentence, NmeaParser::SentenceType type,
   line.epochMs = epochMs;
   line.type = type;
   line.hasEpoch = hasEpoch;
-  line.length = strlen(sentence);
-  if (line.length + 3 > sizeof(line.bytes)) return;
+  const size_t length = strlen(sentence);
+  if (length + 3 > sizeof(line.bytes)) return;
+  line.length = static_cast<uint8_t>(length);
   memcpy(line.bytes, sentence, line.length);
   if (config::kNmeaForceGp && line.bytes[1] == 'G' && line.bytes[2] == 'N') {
     line.bytes[2] = 'P';
