@@ -6,8 +6,6 @@
 
 #include <NimBLEDevice.h>
 #include <Arduino.h>
-#include <esp_mac.h>
-#include <cstdio>
 
 #include "../config.h"
 
@@ -58,15 +56,7 @@ CharacteristicCallbacks gCharacteristicCallbacks;
 
 void BleRaceChrono::begin() {
   gOwner = this;
-  // Read MAC-48 explicitly: ESP.getEfuseMac() returns EUI-64 on ESP32-C6,
-  // where bytes 3 and 4 are the fixed FF:FE extension, not the device ID.
-  uint8_t mac[6];
-  ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_EFUSE_FACTORY));
-  std::snprintf(deviceName_, sizeof(deviceName_), "%s%02X%02X%02X",
-                config::kBleDeviceNamePrefix,
-                static_cast<unsigned>(mac[3]),
-                static_cast<unsigned>(mac[4]),
-                static_cast<unsigned>(mac[5]));
+  formatDeviceName(deviceName_, sizeof(deviceName_), config::kBleDeviceNamePrefix);
   NimBLEDevice::init(deviceName_);
   server_ = NimBLEDevice::createServer();
   server_->setCallbacks(&gServerCallbacks);

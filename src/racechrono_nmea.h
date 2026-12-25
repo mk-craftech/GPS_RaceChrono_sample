@@ -33,5 +33,5 @@ void publish(const char* sentence, NmeaParser::SentenceType type,
              bool hasEpoch, uint32_t epochMs);
 Status status();
 void service();
-bool resetPassword();
+bool resetCredentials();
 }  // namespace racechronoNmea

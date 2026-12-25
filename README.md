@@ -28,6 +28,12 @@ TXとRXは交差して接続します。ボードのLEDはGPIO15、BOOTボタン
 
 起動時に受信機のUART速度や測位・出力設定を変更します。他の機器と共用する受信機では、元の設定を確認してから使用してください。
 
+## Webブラウザーから書き込む
+
+[Web書き込みページ](https://mk-craftech.github.io/GPS_RaceChrono_sample/)では、XIAO ESP32-C6向けの「無線LAN + USBシリアル出力」と「BLE + USBシリアル出力」を選べます。PCのChromeまたはEdgeでページを開き、ボードをUSBで接続してください。Arduino IDEのインストールは不要です。書き込み後は、どちらの版もUSBシリアル（115200 bps）でNMEAを出力します。
+
+設定を残したいときは、書き込み画面で「Erase device」のチェックを外したまま進めます。以前とパーティション構成が異なる場合に備え、必要な設定は事前に記録してください。
+
 ## Arduino IDEの準備
 
 1. [Arduino IDE公式サイト](https://www.arduino.cc/en/software/)から、ご利用のOS向けArduino IDEをインストールします。
@@ -58,7 +64,7 @@ TXとRXは交差して接続します。ボードのLEDはGPIO15、BOOTボタン
 | `src` | 補助ソースとヘッダー |
 | `build_opt.h` | ビルド用の定義 |
 | `partitions.csv` | BLE・Wi-Fi共通のパーティション表 |
-| `LICENSE` | このサンプルの自作部分のMITライセンス |
+| `LICENSE` | GPS_Racechrono_sample のMITライセンス |
 
 Arduino IDEは`src`内のソースもコンパイルします。タブに表示されていなくてもフォルダごと保持してください。
 
@@ -78,8 +84,8 @@ BLEとWi-Fiは同じ`partitions.csv`を使います。「Partition Scheme」は�
 
 ### Wi-Fiで接続する
 
-1. スマートフォンをSSID `GPS-WIFI` に接続します。初期パスワードは開発用の `12345678` です。インターネット接続がなくても接続を維持してください。
-2. 信頼できる端末のブラウザーで `http://192.168.4.1/` を開き、パスワードを変更してください。印字可能な半角ASCII文字（空白を含む）8〜63文字が使えます。設定通信はHTTPです。保存後は自動で再起動するため、新しいパスワードで接続し直します。
+1. スマートフォンを初期SSID `GPS-WIFI_XXXXXX` に接続します。末尾の6桁は同じボードのBLE名と共通です（例 `GPS-WIFI_5A9CEA` と `RC_GPS_5A9CEA`）。初期パスワードは開発用の `12345678` です。インターネット接続がなくても接続を維持してください。
+2. 信頼できる端末のブラウザーで `http://192.168.4.1/` を開き、現在のパスワードを入力してSSIDやパスワードを変更します。SSIDは制御文字を含まない1〜32バイト、パスワードは印字可能な半角ASCII文字（空白を含む）8〜63文字です。SSIDだけを変更する場合は新しいパスワードと確認欄を空欄にします。設定通信はHTTPです。保存後は自動で再起動するため、設定したSSIDとパスワードで接続し直します。
 3. RaceChronoの「設定」→「その他のデバイスを追加」→「RaceChrono DIY」で「TCP/IP」を選択し、`192.168.4.1`、ポート`2000`を指定します。APIはNMEA 0183を有効、RC2/RC3を無効にします。GPSの受信確認時は他のGPS入力を無効にしてください。
 
 TCPクライアントは2台まで同時に接続できます。M10から受け取ったチェックサム検証済みのRMCとGGAを未測位時も含めて、両方に同じ順序で送信します。3台目のTCP接続は受け付けません。送信が詰まった端末のために、未送信のセンテンスを最大10秒（共用バッファ512文）保持し、復帰した端末に順に送ります。10秒を過ぎた未送信のセンテンスは破棄します。GNトーカーIDを認識しない場合は`config.h`の`kNmeaForceGp`を`true`に変更して再ビルドすると、Wi-Fi出力のみGPに変換し、チェックサムを再計算します。
@@ -88,7 +94,7 @@ TCPクライアントは2台まで同時に接続できます。M10から受け�
 
 同じ測位時刻のRMCとGGAは、そろった時点で1回のTCP送信にまとめます。片方だけの場合は約15 ms待ってから単独で送信します。
 
-Wi-Fi有効時はBOOTボタンを短押しして離すと測位モードが切り替わります。パスワードを忘れた場合は、起動後にBOOTを10秒以上押し、LEDが高速点滅したら離してください。Wi-Fiパスワードだけを初期化して再起動します。
+Wi-Fi有効時はBOOTボタンを短押しして離すと測位モードが切り替わります。Wi-Fi設定を初期化するには、起動後にBOOTを10秒以上押し、LEDが高速点滅したら離してください。SSIDとパスワードが初期値に戻り、自動で再起動します。
 
 ## ボードに合わせた設定
 
@@ -162,7 +168,11 @@ Wi-Fi版で受信が止まる場合は、USBシリアルを診断モード（`db
 
 ## ライセンス
 
-この配布スケッチの自作部分は[MIT License](LICENSE)です。著作権表示とライセンス全文を保持してください。以下の依存コンポーネントはそれぞれ独自のライセンスに従います。
+GPS_Racechrono_sample のスケッチとWeb書き込みページはMITライセンスで配布します。著作権表示とライセンス全文を保持してください。[MIT License](LICENSE)
+
+Web書き込みページは、Apache License 2.0のESP Web Tools 10.5.2をunpkgから読み込みます。[ESP Web Toolsの配布元とライセンス](https://www.npmjs.com/package/esp-web-tools)
+
+ファームウェアの依存コンポーネントには、以下のライセンスが適用されます。
 
 | コンポーネント | ライセンス・入手先 |
 | --- | --- |
@@ -177,6 +187,25 @@ Wi-Fi機能で使用するArduino-ESP32 3.1.3付属ライブラリの主なラ�
 | [Network](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/Network/src) | NMEAのTCP配信 | TCPクライアント・サーバーはLGPL 2.1以降、ネットワーク管理部分はApache License 2.0 |
 | [WebServer](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/WebServer/src) | Wi-Fi設定画面の提供 | LGPL 2.1以降 |
 | [FS](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/FS/src) | WebServerの依存ライブラリ | LGPL 2.1以降 |
-| [Preferences](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/Preferences/src) | Wi-Fiパスワードと測位設定の保存 | Apache License 2.0 |
+| [Preferences](https://github.com/espressif/arduino-esp32/tree/3.1.3/libraries/Preferences/src) | Wi-FiのSSID・パスワードと測位設定の保存 | Apache License 2.0 |
 
-バイナリを再配布する場合は、依存コンポーネントのライセンスも確認してください。
+Web書き込みページの「ファームウェアのライセンス・対応ソース」から、配布した版のスケッチ、Arduino-ESP32 3.1.3の対応ソース、依存部品のライセンス本文とNOTICE、ビルド情報を取得できます。ファームウェアはArduino-ESP32のLGPL 2.1対象部分を静的にリンクしています。[LGPL 2.1第6条](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html#section6) [Apache License 2.0第4条](https://www.apache.org/licenses/LICENSE-2.0#redistribution)
+
+### 配布版を再ビルド・再リンクする
+
+書き込みページから取得したスケッチのZIPを展開し、`GPS_RaceChrono_sample` フォルダで実行します。公開ビルドと同じArduino CLI 1.2.0とPython 3.8以降を用意します。
+
+```text
+arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core install esp32:esp32@3.1.3 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli lib install NimBLE-Arduino@2.6.0
+python tools/build_web_installer.py --output .web-build
+```
+
+無線LAN版とBLE版は `.web-build/firmware/` 以下に生成されます。ビルド条件と配布バイナリのSHA-256は、書き込みページから取得できる `build-info.txt` に記載しています。
+
+Arduino-ESP32を改変して再リンクする場合は、検証用のArduino CLI環境に同じバージョンをインストールします。`arduino-cli config dump` の `directories.data` を確認し、その下の `packages/esp32/hardware/esp32/3.1.3/` にある対象ファイルを、配布したArduino-ESP32のZIPから取り出して改変した同じパスのファイルに置き換えます。たとえば無線LANライブラリは `libraries/WiFi/` にあります。次のコマンドを実行すると、一時ビルドフォルダで無線LAN版とBLE版をコンパイル・リンクし、別の出力フォルダに生成します。
+
+```text
+python tools/build_web_installer.py --output .web-build/relinked
+```

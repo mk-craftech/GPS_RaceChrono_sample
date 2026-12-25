@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RaceChrono GPS ファームウェア書き込み</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="installer.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="board">XIAO ESP32-C6</p>
+      <h1>RaceChrono GPS<br>ファームウェア書き込み</h1>
+      <p>データ通信対応のUSBケーブルでボードをPCに接続し、RaceChronoで使う接続方式を選んでください。</p>
+    </header>
+
+    <p id="installer-status" role="status">書き込みツールを読み込み中です。</p>
+    <noscript>書き込みにはJavaScriptを有効にしてください。</noscript>
+
+    <div class="variants">
+      <section class="variant" aria-labelledby="wifi-title">
+        <h2 id="wifi-title">無線LAN + USBシリアル出力</h2>
+        <p>ボードのアクセスポイント（初期SSIDの例 <code>GPS-WIFI_5A9CEA</code>）に接続し、TCPでNMEAを受信します。</p>
+        <esp-web-install-button manifest="firmware/wifi/manifest.json" hidden>
+          <button type="button" slot="activate">無線LAN版を書き込む</button>
+        </esp-web-install-button>
+      </section>
+      <section class="variant" aria-labelledby="ble-title">
+        <h2 id="ble-title">BLE + USBシリアル出力</h2>
+        <p>RaceChronoの外部GPS設定で <code>RC_GPS_…</code> を探し、Bluetoothで接続します。</p>
+        <esp-web-install-button manifest="firmware/ble/manifest.json" hidden>
+          <button type="button" slot="activate">BLE版を書き込む</button>
+        </esp-web-install-button>
+      </section>
+    </div>
+
+    <section class="instructions" aria-labelledby="steps-title">
+      <h2 id="steps-title">書き込み手順</h2>
+      <ol>
+        <li>PCのChromeまたはEdgeでこのページを開き、シリアルモニタなどポートを使用中のアプリを閉じます。</li>
+        <li>書き込みボタンを押し、ボードのシリアルポートを選択します。</li>
+        <li>ダイアログで <strong>Install</strong> を選びます。設定を残す場合は <strong>Erase device</strong> のチェックを外したまま進めます。</li>
+        <li>完了後、必要に応じてRESETを押します。どちらの版もUSBシリアル（115200 bps）からNMEAを受信できます。</li>
+      </ol>
+      <details>
+        <summary>ポートが見つからない場合</summary>
+        <p>BOOTを押したままRESETを押して離し、その後BOOTを離して書き込みモードに入ります。もう一度書き込みボタンを押してください。</p>
+      </details>
+    </section>
+
+    <footer>
+      <a href="https://github.com/mk-craftech/GPS_RaceChrono_sample#racechronoの接続方式を選ぶ">接続設定とソースコード</a>
+      <a href="LICENSE">GPS_Racechrono_sample（MIT）</a>
+      <a href="https://www.npmjs.com/package/esp-web-tools">ESP Web Tools 10.5.2（Apache-2.0）</a>
+      <!-- firmware-distribution -->
+    </footer>
+  </main>
+</body>
+</html>

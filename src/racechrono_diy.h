@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "../config.h"
+#include "device_name.h"
 #include "racechrono_gps.h"
 
 class NimBLECharacteristic;
@@ -39,7 +40,7 @@ class BleRaceChrono {
   void handleSubscription(NimBLECharacteristic* characteristic, uint16_t value);
 
  private:
-  char deviceName_[sizeof(config::kBleDeviceNamePrefix) + 6] = {};
+  char deviceName_[sizeof(config::kBleDeviceNamePrefix) + kDeviceIdLength] = {};
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* mainCharacteristic_ = nullptr;
   NimBLECharacteristic* timeCharacteristic_ = nullptr;

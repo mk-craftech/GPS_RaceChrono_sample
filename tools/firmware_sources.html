@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ファームウェアのライセンス・対応ソース</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ファームウェアの<br>ライセンス・対応ソース</h1>
+      <p>GPS_Racechrono_sample の無線LAN版とBLE版に対応します。ビルド <code>{{version}}</code></p>
+    </header>
+
+    <section class="instructions" aria-labelledby="license-title">
+      <h2 id="license-title">ライセンス</h2>
+      <p>ファームウェアはArduino-ESP32を使用し、そのLGPL 2.1対象部分を静的にリンクしています。ライブラリの改変、および改変のデバッグに必要なリバースエンジニアリングは、適用されるLGPLの条件に従って行えます。</p>
+      <ul>
+        <li><a href="LICENSE">GPS_Racechrono_sample のMITライセンス</a></li>
+        <li><a href="licenses/arduino-esp32/LICENSE.md">Arduino-ESP32 のLGPL 2.1本文</a></li>
+        <li><a href="third-party-licenses.zip">依存部品のライセンス本文・NOTICE一式</a></li>
+      </ul>
+    </section>
+
+    <section class="instructions" aria-labelledby="source-title">
+      <h2 id="source-title">対応ソースと再ビルド</h2>
+      <ul>
+        <li><a href="source/GPS_RaceChrono_sample-source.zip">このビルドのスケッチ・設定・再ビルド手順</a></li>
+        <li><a href="source/arduino-esp32-3.1.3-source.zip">Arduino-ESP32 3.1.3の対応ソース</a></li>
+        <li><a href="build-info.txt">ビルド条件・依存部品のバージョン・バイナリのSHA-256</a></li>
+      </ul>
+    </section>
+
+    <footer><a href="./">書き込みページに戻る</a></footer>
+  </main>
+</body>
+</html>

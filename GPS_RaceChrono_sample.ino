@@ -339,7 +339,7 @@ void updateModeButton(uint32_t nowMs) {
     if (gButtonHeld) {
       gButtonHeld = false;
       if (elapsed(nowMs, gButtonPressedMs, 10000)) {
-        if (!racechronoNmea::resetPassword()) gUsbLog.printf("[WiFi] reset failed\r\n");
+        if (!racechronoNmea::resetCredentials()) gUsbLog.printf("[WiFi] reset failed\r\n");
       } else {
         selectMode(static_cast<uint8_t>((gSavedMode + 1U) % 3U));
       }

@@ -1,6 +1,7 @@
 #include "../config.h"
 
 #if ENABLE_RACECHRONO_NMEA0183
+#include "device_name.h"
 #include "racechrono_nmea.h"
 
 #include <Arduino.h>
@@ -11,11 +12,15 @@
 #include <esp_wifi_ap_get_sta_list.h>
 #include <lwip/sockets.h>
 #include <atomic>
+#include <mutex>
 
 namespace racechronoNmea {
 namespace {
-constexpr char kSsid[] = "GPS-WIFI";
+constexpr char kSsidPrefix[] = "GPS-WIFI_";
 constexpr char kDefaultPassword[] = "12345678";
+constexpr char kCredentialsKey[] = "credentials";
+constexpr size_t kMaxSsidBytes = 32;
+constexpr size_t kMaxPasswordBytes = 63;
 constexpr uint32_t kMaxAgeMs = 10000;
 // At 115200 bps a maximum-length NMEA line takes about 12 ms on the UART.
 constexpr uint32_t kPairWaitMs = 15;
@@ -24,7 +29,9 @@ constexpr uint32_t kHistoryLines = 512;  // 25 Hz x two sentences x 10 s, plus h
 constexpr unsigned kWritesPerPass = 4;
 WiFiServer server(2000, kMaxClients);
 WebServer web(80);
+String ssid;
 String password;
+std::mutex credentialsMutex;
 std::atomic<bool> restarting{false};
 uint32_t savedMs = 0;
 
@@ -233,15 +240,39 @@ void streamTask(void*) {
   }
 }
 
+bool validSsid(const String& value) {
+  if (value.isEmpty() || value.length() > kMaxSsidBytes) return false;
+  for (size_t i = 0; i < value.length(); ++i) {
+    const auto byte = static_cast<unsigned char>(value[i]);
+    if (byte < ' ' || byte == 0x7F) return false;
+  }
+  return true;
+}
+
 bool validPassword(const String& value) {
-  if (value.length() < 8 || value.length() > 63) return false;
+  if (value.length() < 8 || value.length() > kMaxPasswordBytes) return false;
   for (size_t i = 0; i < value.length(); ++i) {
     if (value[i] < ' ' || value[i] > '~') return false;
   }
   return true;
 }
 
+String escapeHtml(const String& value) {
+  String escaped;
+  for (size_t i = 0; i < value.length(); ++i) {
+    switch (value[i]) {
+      case '&': escaped += "&amp;"; break;
+      case '<': escaped += "&lt;"; break;
+      case '>': escaped += "&gt;"; break;
+      case '"': escaped += "&quot;"; break;
+      default: escaped += value[i]; break;
+    }
+  }
+  return escaped;
+}
+
 void settings() {
+  const String escapedSsid = escapeHtml(ssid);
   String tcpStatus = "<p>GPS TCP (2000): ";
   tcpStatus += String(clients.load(std::memory_order_relaxed));
   tcpStatus += " / 2</p><ul>";
@@ -261,32 +292,47 @@ void settings() {
 <title>GPS Wi-Fi Settings</title>
 <style>body{font:1rem/1.6 sans-serif;margin:2rem auto;padding:0 1rem;max-width:26rem}
 input,button{display:block;box-sizing:border-box;width:100%;padding:.6rem;font:inherit;margin-bottom:1rem}</style>
-<h1>GPS Wi-Fi Settings</h1><p>SSID: )HTML") + kSsid + "</p>" + tcpStatus + R"HTML(
+<h1>GPS Wi-Fi Settings</h1><p>SSID: )HTML") + escapedSsid + "</p>" + tcpStatus + R"HTML(
 <form method="post" action="/save">
+<label>SSID（1〜32バイト）<input type="text" name="ssid" value=")HTML" + escapedSsid + R"HTML(" maxlength="32" required></label>
 <label>現在のパスワード<input type="password" name="current" autocomplete="current-password" required></label>
-<label>新しいパスワード（半角英数字・記号・空白、8〜63文字）
-<input type="password" name="password" autocomplete="new-password" pattern="[ -~]{8,63}" required></label>
+<label>新しいパスワード（半角英数字・記号・空白、8〜63文字。変更しない場合は空欄）
+<input type="password" name="password" autocomplete="new-password" pattern="[ -~]{8,63}"></label>
 <label>新しいパスワード（確認）
-<input type="password" name="confirm" autocomplete="new-password" required></label>
+<input type="password" name="confirm" autocomplete="new-password"></label>
 <p>再起動するとWi-FiとGPSのTCP接続が切断されます。</p>
 <button>保存して再起動</button></form></html>)HTML");
 }
 
 void save() {
   constexpr char type[] = "text/plain; charset=utf-8";
+  const String nextSsid = web.hasArg("ssid") ? web.arg("ssid") : ssid;
   const String next = web.arg("password");
-  if (web.arg("current") != password || !validPassword(next) ||
+  if (!validSsid(nextSsid)) {
+    web.send(400, type, "SSIDは制御文字を含まない1〜32バイトで入力してください。");
+    return;
+  }
+  if (web.arg("current") != password || (!next.isEmpty() && !validPassword(next)) ||
       next != web.arg("confirm")) {
     web.send(400, type, "現在のパスワード、新しいパスワードの形式、確認入力を確認してください。");
     return;
   }
-  Preferences prefs;
-  if (!prefs.begin("wifi", false) || prefs.putString("password", next) != next.length()) {
+  // Store both values together so a failed write cannot change just one of them.
+  char credentials[kMaxSsidBytes + 1 + kMaxPasswordBytes + 1];
+  const size_t length = std::snprintf(credentials, sizeof(credentials), "%s\n%s",
+                                      nextSsid.c_str(), next.isEmpty() ? password.c_str() : next.c_str());
+  bool saved;
+  {
+    std::lock_guard<std::mutex> lock(credentialsMutex);
+    Preferences prefs;
+    saved = prefs.begin("wifi", false) &&
+        prefs.putString(kCredentialsKey, credentials) == length;
+  }
+  if (!saved) {
     web.send(500, type, "保存に失敗しました。");
     return;
   }
-  prefs.end();
-  web.send(200, type, "保存しました。再起動後、新しいパスワードで再接続してください。");
+  web.send(200, type, "保存しました。再起動後、設定したSSIDとパスワードで再接続してください。");
   savedMs = millis();
   restarting = true;
 }
@@ -301,15 +347,26 @@ void webTask(void*) {
 }  // namespace
 
 bool begin() {
+  char defaultSsid[sizeof(kSsidPrefix) + kDeviceIdLength];
+  formatDeviceName(defaultSsid, sizeof(defaultSsid), kSsidPrefix);
   Preferences prefs;
   if (!prefs.begin("wifi", false)) return false;
-  password = prefs.getString("password", kDefaultPassword);
+  if (prefs.isKey(kCredentialsKey)) {
+    const String credentials = prefs.getString(kCredentialsKey);
+    const int separator = credentials.indexOf('\n');
+    if (separator < 0) return false;
+    ssid = credentials.substring(0, separator);
+    password = credentials.substring(separator + 1);
+  } else {
+    ssid = defaultSsid;
+    password = prefs.getString("password", kDefaultPassword);
+  }
   prefs.end();
   const IPAddress ip(192, 168, 4, 1);
   WiFi.persistent(false);
-  if (!validPassword(password) || !WiFi.mode(WIFI_AP) ||
+  if (!validSsid(ssid) || !validPassword(password) || !WiFi.mode(WIFI_AP) ||
       !WiFi.softAPConfig(ip, ip, IPAddress(255, 255, 255, 0)) ||
-      !WiFi.softAP(kSsid, password.c_str())) return false;
+      !WiFi.softAP(ssid.c_str(), password.c_str())) return false;
   server.begin();
   server.setNoDelay(true);
   if (!server) return false;
@@ -390,10 +447,10 @@ void service() {
   if (restarting && millis() - savedMs >= 1500) ESP.restart();
 }
 
-bool resetPassword() {
+bool resetCredentials() {
+  std::lock_guard<std::mutex> lock(credentialsMutex);
   Preferences prefs;
-  if (!prefs.begin("wifi", false)) return false;
-  if (prefs.isKey("password") && !prefs.remove("password")) return false;
+  if (!prefs.begin("wifi", false) || !prefs.clear()) return false;
   prefs.end();
   ESP.restart();
   return true;
